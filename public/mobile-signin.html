@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In - Attendance</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            width: 100%;
+            max-width: 400px;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        .logo {
+            text-align: center;
+            font-size: 60px;
+            margin-bottom: 10px;
+        }
+        h1 {
+            color: #667eea;
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        .user-info {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .user-name {
+            font-weight: 600;
+            font-size: 18px;
+            color: #333;
+        }
+        .name-input-container {
+            margin-bottom: 20px;
+        }
+        .name-input {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #e9ecef;
+            border-radius: 10px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        .name-input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        .status-box {
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .status-box.detecting {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+        }
+        .status-box.success {
+            background: #d4edda;
+            border: 2px solid #28a745;
+        }
+        .status-box.error {
+            background: #f8d7da;
+            border: 2px solid #dc3545;
+        }
+        .status-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
+        }
+        .status-text {
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        .status-detail {
+            font-size: 14px;
+            color: #666;
+        }
+        button {
+            width: 100%;
+            padding: 15px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover:not(:disabled) {
+            background: #5568d3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-right: 10px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="logo">📍</div>
+        <h1>Attendance Sign-In</h1>
+
+        <div class="user-info" id="userInfo">
+            <div class="user-name" id="userName">Loading...</div>
+        </div>
+
+        <div class="name-input-container">
+            <input type="text" 
+                   id="nameInput" 
+                   class="name-input" 
+                   placeholder="Enter your full name" 
+                   maxlength="50">
+        </div>
+
+        <div class="status-box detecting" id="statusBox">
+            <div class="status-icon" id="statusIcon">📡</div>
+            <div class="status-text" id="statusText">Detecting location...</div>
+            <div class="status-detail" id="statusDetail">Please allow location access</div>
+        </div>
+
+        <button id="signInBtn" class="hidden" onclick="signIn()">
+            <span id="btnText">Sign In</span>
+        </button>
+
+        <button id="retryBtn" class="hidden" onclick="location.reload()">
+            🔄 Try Again
+        </button>
+    </div>
+
+    <script>
+        const API_URL = window.location.origin;
+        let currentLocation = null;
+        let userData = null;
+
+        // Get user data from URL
+        function getUserData() {
+            const params = new URLSearchParams(window.location.search);
+            return {
+                name: params.get('user') || 'Unknown User',
+                id: params.get('id') || 'unknown'
+            };
+        }
+
+        // Update status
+        function updateStatus(type, icon, text, detail) {
+            const statusBox = document.getElementById('statusBox');
+            statusBox.className = `status-box ${type}`;
+            document.getElementById('statusIcon').textContent = icon;
+            document.getElementById('statusText').textContent = text;
+            document.getElementById('statusDetail').textContent = detail;
+        }
+
+        // Validate name input
+        function validateName() {
+            const nameInput = document.getElementById('nameInput');
+            const name = nameInput.value.trim();
+            
+            if (name.length < 2) {
+                nameInput.style.borderColor = '#dc3545';
+                return false;
+            }
+            
+            if (name.length > 50) {
+                nameInput.style.borderColor = '#dc3545';
+                return false;
+            }
+            
+            nameInput.style.borderColor = '#28a745';
+            return true;
+        }
+
+        // Get current location
+        async function getCurrentLocation() {
+            return new Promise((resolve, reject) => {
+                if (!navigator.geolocation) {
+                    reject(new Error('Geolocation not supported by your browser'));
+                    return;
+                }
+
+                navigator.geolocation.getCurrentPosition(
+                    position => resolve({
+                        lat: position.coords.latitude,
+                        lng: position.coords.longitude,
+                        accuracy: position.coords.accuracy
+                    }),
+                    error => {
+                        let message = 'Could not get location';
+                        if (error.code === 1) message = 'Location access denied';
+                        else if (error.code === 2) message = 'Location unavailable';
+                        else if (error.code === 3) message = 'Location timeout';
+                        reject(new Error(message));
+                    },
+                    { 
+                        enableHighAccuracy: true, 
+                        timeout: 10000,
+                        maximumAge: 0
+                    }
+                );
+            });
+        }
+
+        // Sign in function
+        async function signIn() {
+            if (!currentLocation) {
+                alert('Location not available. Please refresh and try again.');
+                return;
+            }
+
+            // Validate name
+            const enteredName = document.getElementById('nameInput').value.trim();
+            if (!validateName()) {
+                alert('Please enter a valid name (2-50 characters)');
+                return;
+            }
+
+            const btn = document.getElementById('signInBtn');
+            const btnText = document.getElementById('btnText');
+            btn.disabled = true;
+            btnText.innerHTML = '<span class="spinner"></span>Signing in...';
+
+            updateStatus('detecting', '⏳', 'Processing sign-in...', 'Verifying your location');
+
+            try {
+                const response = await fetch(`${API_URL}/signIn`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: enteredName, // Use entered name instead of Discord username
+                        username: userData.id,
+                        lat: currentLocation.lat,
+                        lng: currentLocation.lng
+                    })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    updateStatus(
+                        'success',
+                        '✅',
+                        'Sign-In Successful!',
+                        `Status: ${data.status} • Distance: ${data.distance}m`
+                    );
+                    btn.classList.add('hidden');
+                    
+                    // Show success message for 3 seconds then close
+                    setTimeout(() => {
+                        window.close();
+                        // If window.close() doesn't work (depends on how it was opened)
+                        updateStatus(
+                            'success',
+                            '✅',
+                            'You can close this window',
+                            'Return to Microsoft Teams'
+                        );
+                    }, 3000);
+                } else {
+                    updateStatus(
+                        'error',
+                        '❌',
+                        'Sign-In Failed',
+                        data.message || data.error
+                    );
+                    btn.classList.add('hidden');
+                    document.getElementById('retryBtn').classList.remove('hidden');
+                }
+            } catch (error) {
+                updateStatus(
+                    'error',
+                    '❌',
+                    'Connection Error',
+                    'Could not reach the server'
+                );
+                btn.classList.add('hidden');
+                document.getElementById('retryBtn').classList.remove('hidden');
+            }
+        }
+
+        // Initialize
+        async function init() {
+            // Get user data
+            userData = getUserData();
+            document.getElementById('userName').textContent = `Discord: ${userData.name}`;
+
+            // Setup name input validation
+            const nameInput = document.getElementById('nameInput');
+            nameInput.addEventListener('input', validateName);
+            nameInput.addEventListener('blur', validateName);
+
+            try {
+                // Get location
+                updateStatus('detecting', '📡', 'Detecting location...', 'This may take a few seconds');
+                currentLocation = await getCurrentLocation();
+
+                updateStatus(
+                    'success',
+                    '✅',
+                    'Location Detected',
+                    `Lat: ${currentLocation.lat.toFixed(6)}, Lng: ${currentLocation.lng.toFixed(6)} (±${Math.round(currentLocation.accuracy)}m)`
+                );
+
+                // Show sign-in button
+                document.getElementById('signInBtn').classList.remove('hidden');
+
+            } catch (error) {
+                updateStatus(
+                    'error',
+                    '❌',
+                    'Location Error',
+                    error.message
+                );
+                document.getElementById('retryBtn').classList.remove('hidden');
+            }
+        }
+
+        // Start on load
+        init();
+    </script>
+</body>
+</html>
